@@ -26,6 +26,12 @@ let s: { token: string; csrf: string };
 const mp: Record<string, string> = {};
 const idem = () => ({ "idempotency-key": randomUUID() });
 const existenciaMp = async (id: string) => (await llamar(rutaMp.GET, "GET", "/x", s)).cuerpo.datos.find((m: { id: string }) => m.id === id).existencia;
+type Receta = { ancho: string | null; alto: string | null; lineas: { mp: string; mpId: string | null; maderaPuerta: boolean; cantidad: number }[] };
+const recetasDe = async (modelo: string) => (await llamar(rutaBom.GET, "GET", `/api/v1/bom?modelo=${modelo}`, s)).cuerpo.datos as Receta[];
+/** Una puerta con recetas por medida (sobre medida), tras la carga de los BOM reales. */
+const puertaConMedidas = async () => (await app.query(`SELECT m.codigo FROM bom b JOIN modelo m ON m.id = b.modelo_id
+  WHERE m.familia = 'puerta' AND b.ancho_codigo IS NOT NULL ORDER BY m.codigo LIMIT 1`)).rows[0].codigo as string;
+const generalDe = async (modelo: string) => (await recetasDe(modelo)).find((r) => r.ancho === null)!;
 const crearOrden = async (codigo: string, cantidad: number) =>
   (await llamar(rutaOrdenes.POST, "POST", "/x", { ...s, cabeceras: idem(), cuerpo: { lineas: [{ codigo, cantidad }] } })).cuerpo.id as string;
 
@@ -156,32 +162,109 @@ describe("madera de la puerta (REQ-MP-3.4, 3.5; ADR-0012)", () => {
   });
 });
 
-describe("carga de los BOM reales (T2.7, ADR-0012)", () => {
-  it("crea insumos, asocia maderas y un BOM real por modelo; es idempotente y no pisa un BOM real existente", async () => {
+describe("carga de los BOM reales (T2.7, T2.9, ADR-0012)", () => {
+  it("crea insumos, asocia maderas, un BOM real por modelo y uno por medida de accesorio con los usos declarados; es idempotente", async () => {
     const { rows: [u] } = await app.query("SELECT id FROM usuario WHERE email = 'prod@neltume.cl'");
     const actor = { tipo: "usuario" as const, id: u.id as string };
     // Un modelo fuera de catálogo (de la carga de inventario) no recibe receta (ADR-0018).
     await app.query("INSERT INTO modelo (nombre, codigo, familia, fuera_catalogo) VALUES ('MAMPARA LICAN', 'MAMPARA-LICAN', 'puerta', true)");
     const { rows: [{ n: modelos }] } = await app.query("SELECT count(*)::int AS n FROM modelo WHERE NOT fuera_catalogo");
+    const { rows: [{ n: medidas }] } = await app.query(`SELECT count(DISTINCT (a.modelo_id, a.ancho_codigo, a.alto_codigo))::int AS n
+      FROM articulo a JOIN modelo m ON m.id = a.modelo_id WHERE m.familia = 'accesorio' AND NOT m.fuera_catalogo AND a.pulgadas IS NOT NULL`);
+    // Puertas sobre medida de la grilla cuya medida estándar (ancho hasta el 5, alto A) está en el catálogo.
+    const { rows: [{ n: sobreMedida }] } = await app.query(`SELECT count(DISTINCT (a.modelo_id, a.ancho_codigo, a.alto_codigo))::int AS n
+      FROM articulo a JOIN modelo m ON m.id = a.modelo_id
+      WHERE m.familia = 'puerta' AND NOT m.fuera_catalogo AND NOT a.fuera_catalogo AND a.pulgadas IS NOT NULL
+        AND a.ancho_codigo ~ '^[1-9]$' AND a.alto_codigo ~ '^[A-G]$' AND NOT (a.ancho_codigo::int <= 5 AND a.alto_codigo = 'A')
+        AND EXISTS (SELECT 1 FROM articulo e WHERE e.modelo_id = a.modelo_id AND e.pulgadas IS NOT NULL AND NOT e.fuera_catalogo
+          AND e.ancho_codigo = least(a.ancho_codigo::int, 5)::text AND e.alto_codigo = 'A')`);
+    expect(medidas).toBeGreaterThan(0);
+    expect(sobreMedida).toBeGreaterThan(0);
     const primera = await bd().transaction((tx) => cargarBomReal(tx, actor, "consola"));
     expect((await app.query("SELECT count(*)::int AS n FROM bom b JOIN modelo m ON m.id = b.modelo_id WHERE m.fuera_catalogo")).rows[0].n).toBe(0);
-    // NEL ya tenía un BOM real (de la prueba anterior): se conserva; «Pulgadas de raulí» ya existía y R ya estaba asociada.
-    expect(primera).toMatchObject({ insumosCreados: 19, maderasAsociadas: 3, bomsCreados: modelos - 1, bomsConservados: 1 });
-    expect(await bd().transaction((tx) => cargarBomReal(tx, actor, "consola"))).toEqual({ insumosCreados: 0, maderasAsociadas: 0, bomsCreados: 0, bomsConservados: modelos });
-    const fuy = (await llamar(rutaBom.GET, "GET", "/api/v1/bom?modelo=FUY", s)).cuerpo.datos[0];
+    // NEL ya tenía un BOM real (de la prueba anterior): recibe los usos declarados en una versión nueva; «Pulgadas de
+    // raulí» ya existía y R ya estaba asociada.
+    // Además, un BOM por cada medida de accesorio y de puerta sobre medida.
+    const porMedidaTotal = medidas + sobreMedida;
+    expect(primera).toMatchObject({ insumosCreados: 19, maderasAsociadas: 3, bomsCreados: modelos - 1 + porMedidaTotal, bomsActualizados: 1, bomsConservados: 0 });
+    expect(await bd().transaction((tx) => cargarBomReal(tx, actor, "consola"))).toEqual({ insumosCreados: 0, maderasAsociadas: 0, bomsCreados: 0, bomsActualizados: 0, bomsConservados: modelos + porMedidaTotal });
+    const fuy = await generalDe("FUY");
     expect(fuy).toMatchObject({ origen: "real", lineas: expect.arrayContaining([
       expect.objectContaining({ maderaPuerta: true, cantidad: 1 }),
-      expect.objectContaining({ mp: "Lija de banda manual grano 80", cantidad: 0.1 }),
-      expect.objectContaining({ mp: "Lija de banda industrial grano 100 (lijadora nueva)", cantidad: 0.0143 }),
+      expect.objectContaining({ mp: "Lija orbital grano 80", cantidad: 0.05 }),
+      expect.objectContaining({ mp: "Lija de banda industrial grano 100 (lijadora nueva)", cantidad: 0.01 }),
+      expect.objectContaining({ mp: "Lija de banda industrial grano 80 (lijadora nueva)", cantidad: 0.01 }),
+      expect.objectContaining({ mp: "Tarugo 12 × 80 mm", cantidad: 12 }),
+      expect.objectContaining({ mp: "Adhesivo Titebond", cantidad: 0.294 }),
     ]) });
-    const nel = (await llamar(rutaBom.GET, "GET", "/api/v1/bom?modelo=NEL", s)).cuerpo.datos[0];
-    expect(nel.lineas).toHaveLength(1); // el BOM real definido a mano no se reemplaza
+    expect(fuy.lineas.some((l) => l.mp === "Lija de banda manual grano 80")).toBe(false);
+    const nel = await generalDe("NEL");
+    expect(nel.lineas).toHaveLength(1 + 9); // la línea definida a mano se conserva, más los usos declarados
+
+    // Una puerta sobre medida gasta el exceso proporcional a su medida estándar, más la lija de banda manual.
+    const { rows: [grande] } = await app.query(`SELECT m.codigo, a.ancho_codigo AS ancho, a.alto_codigo AS alto, a.pulgadas::float AS pulgadas,
+        (SELECT e.pulgadas::float FROM articulo e WHERE e.modelo_id = a.modelo_id AND e.ancho_codigo = least(a.ancho_codigo::int, 5)::text AND e.alto_codigo = 'A' LIMIT 1) AS base
+      FROM articulo a JOIN modelo m ON m.id = a.modelo_id
+      WHERE m.familia = 'puerta' AND NOT m.fuera_catalogo AND NOT a.fuera_catalogo AND a.ancho_codigo ~ '^[1-9]$' AND a.alto_codigo ~ '^[B-G]$'
+        AND EXISTS (SELECT 1 FROM articulo e WHERE e.modelo_id = a.modelo_id AND e.ancho_codigo = least(a.ancho_codigo::int, 5)::text AND e.alto_codigo = 'A' AND e.pulgadas IS NOT NULL)
+      ORDER BY a.pulgadas DESC LIMIT 1`);
+    const factor = grande.pulgadas / grande.base;
+    const recetaGrande = (await recetasDe(grande.codigo)).find((r) => r.ancho === grande.ancho && r.alto === grande.alto)!;
+    expect(recetaGrande.lineas).toEqual(expect.arrayContaining([
+      expect.objectContaining({ maderaPuerta: true }),
+      expect.objectContaining({ mp: "Tarugo 12 × 80 mm", cantidad: Number((12 * factor).toFixed(3)) }),
+      expect.objectContaining({ mp: "Lija de banda manual grano 80", cantidad: Number((0.1 * factor).toFixed(3)) }),
+    ]));
+    // Una puerta estándar no tiene receta propia: vale la general.
+    expect((await recetasDe(grande.codigo)).some((r) => r.ancho !== null && /^[1-5]$/.test(r.ancho) && r.alto === "A")).toBe(false);
+
+    // Un accesorio gasta lo proporcional a una puerta de 7 pulgadas, con la lijadora antigua.
+    const { rows: [marco] } = await app.query(`SELECT m.codigo, a.ancho_codigo AS ancho, a.alto_codigo AS alto, a.pulgadas::float AS pulgadas
+      FROM articulo a JOIN modelo m ON m.id = a.modelo_id WHERE m.nombre = 'MARCO' AND a.pulgadas IS NOT NULL ORDER BY a.pulgadas DESC LIMIT 1`);
+    const recetas = await recetasDe(marco.codigo);
+    expect(recetas.find((r) => r.ancho === null)?.lineas).toEqual([expect.objectContaining({ maderaPuerta: true, cantidad: 1 })]);
+    const porMedida = recetas.find((r) => r.ancho === marco.ancho && r.alto === marco.alto)!;
+    const equivalente = (uso: number) => Number((uso * marco.pulgadas / 7).toFixed(3));
+    expect(porMedida.lineas).toEqual(expect.arrayContaining([
+      expect.objectContaining({ maderaPuerta: true, cantidad: 1 }),
+      expect.objectContaining({ mp: "Lija orbital grano 80", cantidad: equivalente(1 / 20) }),
+      expect.objectContaining({ mp: "Lija de banda industrial grano 80 (lijadora antigua)", cantidad: equivalente(1 / 50) }),
+      expect.objectContaining({ mp: "Film (rollo)", cantidad: equivalente(1 / 10) }),
+    ]));
+    expect(porMedida.lineas.some((l) => l.mp.includes("lijadora nueva") || l.mp.startsWith("Tarugo"))).toBe(false);
+  });
+
+  it("en una receta real ya cargada fija los usos declarados, quita la lija manual, conserva lo demás y lo lleva a sus medidas", async () => {
+    const { rows: [u] } = await app.query("SELECT id FROM usuario WHERE email = 'prod@neltume.cl'");
+    const actor = { tipo: "usuario" as const, id: u.id as string };
+    const cod = await puertaConMedidas();
+    const { rows: [{ id: manual }] } = await app.query("SELECT id FROM materia_prima WHERE nombre = 'Lija de banda manual grano 80'");
+    const { rows: [{ id: nueva }] } = await app.query("SELECT id FROM materia_prima WHERE nombre = 'Lija de banda industrial grano 100 (lijadora nueva)'");
+    // Como quedó la receta con la carga anterior, más un factor y un insumo que alguien ajustó a mano.
+    await bd().transaction((tx) => definirBom(tx, { modeloCodigo: cod, origen: "real", lineas: [
+      { maderaPuerta: true, cantidad: 1.05 }, { materiaPrimaId: manual, cantidad: 0.1 }, { materiaPrimaId: nueva, cantidad: 0.0143 }, { materiaPrimaId: mp.Cola, cantidad: 0.4 },
+    ] }, actor, "consola"));
+    const { rows: [{ n: medidasFuy }] } = await app.query("SELECT count(*)::int AS n FROM (SELECT DISTINCT ancho_codigo, alto_codigo FROM bom b JOIN modelo m ON m.id = b.modelo_id WHERE m.codigo = $1 AND b.ancho_codigo IS NOT NULL) x", [cod]);
+    // La general y, recalculadas desde ella, todas sus medidas.
+    expect(await bd().transaction((tx) => cargarBomReal(tx, actor, "consola"))).toMatchObject({ bomsCreados: 0, bomsActualizados: 1 + medidasFuy });
+    const lineas = (await generalDe(cod)).lineas;
+    expect(lineas.find((l) => l.maderaPuerta)?.cantidad).toBe(1.05);
+    expect(lineas.find((l) => l.mpId === mp.Cola)?.cantidad).toBe(0.4);
+    expect(lineas.find((l) => l.mpId === nueva)?.cantidad).toBe(0.01);
+    expect(lineas.some((l) => l.mpId === manual)).toBe(false);
+    for (const r of (await recetasDe(cod)).filter((x) => x.ancho !== null)) {
+      expect(r.lineas.find((l) => l.maderaPuerta)?.cantidad).toBe(1.05);
+      expect(r.lineas.find((l) => l.mpId === mp.Cola)?.cantidad).toBeGreaterThanOrEqual(0.4); // escalado por el exceso
+      expect(r.lineas.find((l) => l.mpId === manual)?.cantidad).toBeGreaterThanOrEqual(0.1); // sobre medida: con lija manual
+    }
+    const { rows } = await app.query("SELECT 1 FROM audit_log WHERE accion = 'definir bom' AND resultado = 'ok' AND despues->>'modelo' = $1", [cod]);
+    expect(rows.length).toBeGreaterThanOrEqual(3); // cada versión queda auditada
   });
 });
 
 describe("aplicar un cambio a varias recetas (REQ-MP-3.6)", () => {
   const aplicar = (cuerpo: unknown, quien = s) => llamar(rutaBomAplicar.POST, "POST", "/api/v1/bom/aplicar", { ...quien, cabeceras: idem(), cuerpo });
-  const lineasDe = async (modelo: string) => (await llamar(rutaBom.GET, "GET", `/api/v1/bom?modelo=${modelo}`, s)).cuerpo.datos[0].lineas as { maderaPuerta: boolean; mpId: string | null; cantidad: number }[];
+  const lineasDe = async (modelo: string) => (await generalDe(modelo)).lineas;
 
   it("fija el factor de la madera y agrega, cambia o quita un insumo en todas las recetas elegidas, como versiones nuevas", async () => {
     const r = await aplicar({ modelos: ["FUY", "ANC"], operacion: { tipo: "factor", factor: 1.1 } });
@@ -198,6 +281,18 @@ describe("aplicar un cambio a varias recetas (REQ-MP-3.6)", () => {
     const { rows } = await app.query("SELECT despues->'operacion'->>'tipo' AS tipo FROM audit_log WHERE accion = 'aplicar a varias recetas' AND resultado = 'ok' ORDER BY id");
     expect(rows.map((x) => x.tipo)).toEqual(["factor", "insumo", "insumo", "quitar"]);
     expect((await aplicar({ modelos: ["NOEXISTE"], operacion: { tipo: "factor", factor: 1 } })).estado).toBe(400);
+
+    // El cambio llega a sus recetas por medida (ADR-0012).
+    const cod = await puertaConMedidas();
+    expect((await aplicar({ modelos: [cod], operacion: { tipo: "factor", factor: 1.15 } })).cuerpo.actualizados).toEqual([cod]);
+    const medidas = (await recetasDe(cod)).filter((r) => r.ancho !== null);
+    expect(medidas.length).toBeGreaterThan(0);
+    for (const r of medidas) expect(r.lineas.find((l) => l.maderaPuerta)?.cantidad).toBe(1.15);
+    // Editar la receta general en el editor también llega a sus medidas.
+    const general = await lineasDe(cod);
+    const editada = general.map((l) => (l.maderaPuerta ? { maderaPuerta: true, cantidad: 1.2 } : { materiaPrimaId: l.mpId, cantidad: l.cantidad }));
+    expect((await llamar(rutaBomModelo.PUT, "PUT", "/x", { ...s, cuerpo: { origen: "real", lineas: editada } }, { modelo: cod })).estado).toBe(201);
+    for (const r of (await recetasDe(cod)).filter((x) => x.ancho !== null)) expect(r.lineas.find((l) => l.maderaPuerta)?.cantidad).toBe(1.2);
   });
 
   it("exige mp.editar: 403 auditado", async () => {

@@ -15,19 +15,24 @@ Al revisar los datos se vio que el Excel del cotizador ya trae las **pulgadas po
   - las materias primas reales;
   - las cuatro asociaciones de madera;
   - un BOM real por modelo:
-    - puertas: madera × 1 más los usos declarados (lijas de banda 1/70, lija manual, film y silicona 1/10);
+    - puertas: madera × 1 más los usos declarados;
     - accesorios: solo la madera.
   
-  Es idempotente y no reemplaza un BOM real definido después.
+  Es idempotente. En el BOM real de una puerta que ya existe solo fija los usos declarados (cambia o agrega esas líneas y quita las retiradas) en una versión nueva; conserva el factor de la madera y las demás líneas. Las versiones anteriores y lo que ya descontaron no cambian.
+- **Usos por puerta declarados (T2.9, tabla de la fábrica respondida el 09-11-2026),** para la medida estándar (hasta 1,00 × 2,00):
 
-## Consecuencias
-- Una receta sirve para las cuatro maderas y todas las medidas, con las pulgadas exactas de cada artículo.
-- Quedan pendientes con la fábrica:
-  - **Qué pulgadas valen.** Su hoja «Pulgadas por puerta» da en general menos que el cotizador (115 de 120 combinaciones en alto 2,00 difieren, a menudo cerca de un 10 %). Si el cotizador incluye merma, el factor 1 es correcto; si no, se ajusta el factor.
-  - **El uso por puerta de Titebond, tarugos, retape y adhesivo.**
-  - **El stock inicial y los mínimos.**
-- Los BOM de demostración siguen funcionando: una línea normal no cambia.
+  | Insumo | Uso por puerta |
+  |---|---|
+  | Lija orbital grano 80 | 1/20 |
+  | Lija de banda industrial grano 80 y grano 100 (lijadora nueva; se usan juntas) | 1/100 cada una |
+  | Silicona en barra (unidad) | 1/30 |
+  | Film (rollo) | 1/10 |
+  | Tarugo 12 × 80 mm | 12 |
+  | Retape (balde 14 L) | 1/140 |
+  | Adhesivo rápido (botella 1 kg) | 1/15 |
+  | Adhesivo Titebond (kg; el tambor de cola trae 235 kg y rinde 800 puertas) | 0,294 |
 
-## Alternativas
-- **B: un BOM por modelo y madera.** Es más simple, pero cuadruplica las recetas y repite datos que el catálogo ya tiene.
-- **Exigir a la fábrica las pulgadas por modelo y medida:** ya están en el cotizador.
+  La lija de banda manual grano 80 sale de la receta general: solo se usa en puertas grandes. Las puertas solo pasan por la lijadora nueva.
+- **Accesorios (10-11-2026):** gastan lo proporcional a una puerta según sus pulgadas: uso × pulgadas del accesorio ÷ 7 (las pulgadas promedio de una puerta del catálogo). Se carga un BOM por medida (las pulgadas no cambian con la madera) sobre la receta general del modelo, que queda solo con la madera. Usos equivalentes por puerta: lija orbital 1/20, lija industrial de la lijadora antigua grano 80 y grano 100 (juntas) 1/50 cada una, retape 1/140 y film 1/10. Las cantidades se cargan con 3 decimales, la precisión del stock y del editor (auditoría H-13): ninguna línea consume menos de 0,001 por unidad y bloquea un cierre; una que redondeada queda en cero (el retape de una pilastra delgada) no se carga. El redondeo pierde poco: el retape de una puerta queda en 0,007 (1/140 = 0,00714).
+- **Puertas sobre medida (10-11-2026):** gastan el exceso proporcional. Estándar = ancho hasta el 5 («1,00 a 1,05») y alto A (2,00); toda otra medida de la grilla tiene un BOM por medida: la receta general con cada insumo × pulgadas de la puerta ÷ pulgadas de la misma puerta llevada a la medida estándar (el ancho baja a 5 si se pasa y el alto queda en A; Fuy 9G: 10,75 ÷ 6 = 1,79), más la lija de banda manual a 1/10 × ese factor. La madera no se escala: ya sale de las pulgadas del artículo.
+- **Las recetas por medida se calculan desde la general.** Al cambiar la receta general real de un modelo (editor, «aplicar a varias recetas» o la carga) se recalculan en la misma transacción sus recetas por medida, como versiones nuevas auditadas; editar una a mano no tiene sentido y Producción las muestra solo como un conteo bajo la receta general.

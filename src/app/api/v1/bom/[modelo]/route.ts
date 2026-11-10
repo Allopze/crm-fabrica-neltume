@@ -4,6 +4,7 @@ import { bd } from "@/db/conexion";
 import { conPermiso } from "@/domain/auth/politica";
 import { CantidadInsumo } from "../esquema";
 import { definirBom } from "@/domain/bom";
+import { recalcularMedidasDe } from "@/domain/bom-real";
 
 const Definicion = z.strictObject({
   anchoCodigo: z.string().max(10).nullable().optional(),
@@ -16,9 +17,14 @@ const Definicion = z.strictObject({
   ])).min(1).max(50),
 });
 
-// PUT /api/v1/bom/:modelo — nueva versión del BOM del modelo (y medida opcional) (REQ-MP-3.1–3.4)
+// PUT /api/v1/bom/:modelo — nueva versión del BOM del modelo (y medida opcional) (REQ-MP-3.1–3.4). Un cambio en la
+// receta general llega a sus recetas por medida (ADR-0012).
 export const PUT = conPermiso<{ modelo: string }>("mp.editar", async ({ req, params, actor }) => {
   const d = Definicion.parse(await req.json());
-  const b = await bd().transaction((tx) => definirBom(tx, { ...d, modeloCodigo: params.modelo }, actor, "web"));
+  const b = await bd().transaction(async (tx) => {
+    const nuevo = await definirBom(tx, { ...d, modeloCodigo: params.modelo }, actor, "web");
+    if (!d.anchoCodigo && !d.altoCodigo) await recalcularMedidasDe(tx, [params.modelo], actor, "web");
+    return nuevo;
+  });
   return NextResponse.json({ id: b.id }, { status: 201 });
 });

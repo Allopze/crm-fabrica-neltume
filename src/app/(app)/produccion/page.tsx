@@ -57,6 +57,12 @@ export default async function ProduccionPage({ searchParams }: PageProps<"/produ
   const editaBom = sesion.permisos.has("mp.editar") && modelos.length > 0;
   const maderaLista = maderas.every((m) => m.materiaPrimaId);
   const generales = boms.filter((b) => !b.ancho && !b.alto);
+  // Las recetas por medida (puertas sobre medida, accesorios) se calculan desde la general (ADR-0012): se listan como un
+  // conteo bajo ella; solo se muestra aparte una de un modelo sin receta general.
+  const conGeneral = new Set(generales.map((b) => b.modeloCodigo));
+  const medidasDe = new Map<string, number>();
+  for (const b of boms) if (b.ancho || b.alto) medidasDe.set(b.modeloCodigo, (medidasDe.get(b.modeloCodigo) ?? 0) + 1);
+  const listadas = boms.filter((b) => (!b.ancho && !b.alto) || !conGeneral.has(b.modeloCodigo));
   const editar = typeof sp.editar === "string" ? boms.find((b) => b.id === sp.editar) : undefined;
   const abiertas = ordenes.filter((o) => o.estado === "abierta");
   // Tras cerrar una orden no se elige otra sola: queda el aviso y la persona decide la siguiente.
@@ -67,8 +73,8 @@ export default async function ProduccionPage({ searchParams }: PageProps<"/produ
   const nuevas = cerrada && /^\d+$/.test(cerrada) ? await puertasDeOrden(bd(), Number(cerrada)) : [];
   const filtroBom = typeof sp.modelo === "string" ? sp.modelo.trim() : "";
   const visibles = filtroBom
-    ? boms.filter((b) => `${b.modelo} ${b.modeloCodigo}`.toLowerCase().includes(filtroBom.toLowerCase()))
-    : boms;
+    ? listadas.filter((b) => `${b.modelo} ${b.modeloCodigo}`.toLowerCase().includes(filtroBom.toLowerCase()))
+    : listadas;
   const activas = materias.filter((m) => m.activo).map((m) => ({ id: m.id, nombre: m.nombre, unidad: m.unidad }));
   const pedida = typeof sp.vista === "string" && ["ordenes", "recetas", "madera"].includes(sp.vista) ? sp.vista as Vista : null;
   const vista: Vista = editar || filtroBom ? "recetas" : pedida === "ordenes" && !gestiona ? "recetas" : pedida ?? (gestiona ? "ordenes" : "recetas");
@@ -157,7 +163,7 @@ export default async function ProduccionPage({ searchParams }: PageProps<"/produ
             <input type="search" name="modelo" defaultValue={filtroBom} placeholder="Modelo o código" aria-label="Filtrar por modelo"
               className="h-9 w-full max-w-64 rounded-md border border-linea-fuerte bg-lamina px-3 text-sm focus:border-tinta focus:outline-none pointer-coarse:h-11" />
             <Boton type="submit">Filtrar</Boton>
-            <span className="text-sm text-tinta-tenue">{filtroBom ? `${visibles.length} de ${boms.length} modelos` : `${boms.length} modelos`}</span>
+            <span className="text-sm text-tinta-tenue">{filtroBom ? `${visibles.length} de ${listadas.length} modelos` : `${listadas.length} modelos`}</span>
           </form>
           {visibles.length === 0 ? <Vacio titulo="Sin resultados">Ningún modelo coincide con «{filtroBom}».</Vacio> : (
           <Tabla etiqueta="Listas de materiales">
@@ -169,6 +175,11 @@ export default async function ProduccionPage({ searchParams }: PageProps<"/produ
                     <span className="font-medium">{titulo(b.modelo)}</span>
                     <span className="ml-1.5 font-mono text-xs text-tinta-tenue">{b.modeloCodigo}</span>
                     {(b.ancho || b.alto) && <span className="block text-xs text-tinta-tenue">solo medida {b.ancho ?? "*"}-{b.alto ?? "*"}</span>}
+                    {!b.ancho && !b.alto && medidasDe.has(b.modeloCodigo) && (
+                      <span className="block text-xs text-tinta-tenue">
+                        y {medidasDe.get(b.modeloCodigo)} {medidasDe.get(b.modeloCodigo) === 1 ? "medida" : "medidas"} con cantidades proporcionales, calculadas desde esta receta
+                      </span>
+                    )}
                   </Td>
                   <Td>
                     <LineasBom lineas={b.lineas} />
