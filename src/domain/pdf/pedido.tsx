@@ -14,7 +14,7 @@ function DocumentoPedido({ p }: { p: PedidoPdf }) {
       <Page size="A4" style={e.pagina}>
         <Membrete tipo={k.tipo} numero={k.numero} meta={k.meta} />
         <Partes partes={k.partes} />
-        <TablaItems columnas={["Por fabricar", "Total"]} filas={k.filas} casilla />
+        <TablaItems columnas={["Por fabricar", "Total"]} filas={k.filas} casilla sinNumero />
         <ZonaTotales notas={k.notas} lineas={k.totales} total={k.total} despues={k.pago} />
         <ParaFabrica {...k.paraFabrica} />
         <Pie lineas={[k.pie]} />

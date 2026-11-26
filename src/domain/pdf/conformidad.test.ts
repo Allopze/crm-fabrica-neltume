@@ -208,13 +208,33 @@ describe("conformidad con el estilo común de los documentos (PDF real, pdfjs; A
     for (const d of documentos()) expect(hay(d, /\$0$/)).toBe(false);
   });
 
-  it("la tabla común: N.º, Producto y Cant. en todas; «Listo» en la nota y la orden; ninguna con «Plano»; sin mayúsculas forzadas", () => {
-    for (const d of [cotizacion, nota, trabajo, prueba]) for (const t of ["N.º", "Producto", "Cant."]) expect(hay(d, t), t).toBe(true);
+  it("la tabla común: Producto y Cant. en todas; «Listo» en la nota y la orden; ninguna con «Plano»; sin mayúsculas forzadas", () => {
+    for (const d of [cotizacion, nota, trabajo, prueba]) for (const t of ["Producto", "Cant."]) expect(hay(d, t), t).toBe(true);
     for (const d of [nota, trabajo]) expect(hay(d, "Listo")).toBe(true);
     expect(hay(cotizacion, "Listo")).toBe(false);
     for (const d of documentos()) expect(hay(d, "Plano")).toBe(false);
     for (const d of [cotizacion, nota, trabajo, prueba]) expect(hay(d, "PRODUCTO")).toBe(false);
     expect(todos(nota).find((f) => f.s === "Producto")!.tam).toBeCloseTo(tokens.roles.encabezadoTabla.tamanoPt, 1);
+  });
+
+  it("la nota y la orden marcan sus filas con una raya, sin título de columna; la cotización y la prueba numeran (REQ-COT-4.15, ADR-0026)", () => {
+    /** Lo que hay en la primera columna de la tabla: fragmentos cortos a la izquierda, bajo el encabezado «Producto». */
+    const primeraColumna = (d: Leido) => {
+      const y = todos(d).find((f) => f.s === "Producto")!.y;
+      return todos(d).filter((f) => Math.abs(f.x - MARGEN) < 1 && f.y > y && f.s.length <= 3);
+    };
+    for (const [d, filas] of [[nota, 3], [trabajo, 4]] as const) {
+      expect(hay(d, "N.º"), "sin título en la primera columna").toBe(false);
+      const celdas = primeraColumna(d);
+      expect(celdas.map((f) => f.s), "una raya U+2013 por fila").toEqual(Array(filas).fill("–"));
+      for (const f of celdas) expect(d.colorTexto.get(f.s), "gris").toBe(tokens.colores.fabrica.gris);
+    }
+    for (const d of [cotizacion, prueba]) {
+      expect(hay(d, "N.º"), "título de la primera columna").toBe(true);
+      expect(primeraColumna(d).every((f) => /^\d+$/.test(f.s)), "filas numeradas").toBe(true);
+    }
+    // El único número de la fila junto al producto es la cantidad: la columna no se mueve respecto de la que numera.
+    expect(todos(nota).find((f) => f.s === "Producto")!.x).toBeCloseTo(todos(cotizacion).find((f) => f.s === "Producto")!.x, 1);
   });
 
   it("sin dibujos del catálogo: ningún documento sin adjuntos lleva imágenes ni cotas (REQ-COT-4.13)", () => {
@@ -232,19 +252,23 @@ describe("conformidad con el estilo común de los documentos (PDF real, pdfjs; A
     for (const d of [notaFotos, trabajoFotos]) {
       expect(d.imagenes).toBe(FOTOS_POR_ITEM.reduce((a, b) => a + b, 0));
       expect(d.paginas.length, "el bloque sigue en la página siguiente").toBeGreaterThan(1);
-      // Un grupo por ítem con fotos, en el orden de la tabla, con la línea gris de 7,3 pt; el ítem 3 no tiene fotos y no deja grupo.
-      const titulos = todos(d).filter((f) => /^Ítem \d+ · /.test(f.s));
-      expect(titulos.map((f) => Number(/^Ítem (\d+)/.exec(f.s)![1]))).toEqual([1, 2, 4, 5, 6, 7, 8]);
-      for (const t of titulos) expect(t.tam).toBeCloseTo(tokens.roles.productoReferencia.tamanoPt, 1);
-      expect(d.colorTexto.get(titulos[0].s)).toBe(tokens.colores.fabrica.gris);
+      // Un grupo por ítem con fotos, en el orden de la tabla, con el nombre del producto en una línea gris de 7,3 pt (sin «Ítem n ·»: las
+      // filas no se numeran); el ítem 3 no tiene fotos y no deja grupo. Los nombres de los ítems se repiten, así que el grupo se
+      // reconoce por su tamaño (el título de la tabla es de 9,6 pt) y su lugar, en el orden de lectura.
+      const conFotos = FOTOS_POR_ITEM.flatMap((n, k) => (n ? [k] : []));
+      const esRotulo = (f: Fragmento) => f.s.startsWith("Molco · ") && Math.abs(f.tam - tokens.roles.productoReferencia.tamanoPt) < 0.1;
+      const rotulos = d.paginas.flatMap((p, i) => p.filter(esRotulo).sort((a, b) => a.y - b.y).map((f) => ({ f, pagina: i })));
+      expect(rotulos.map((r) => r.f.s)).toEqual(conFotos.map((k) => items[k].descripcion));
+      expect(hay(d, /^Ítem \d+ · /), "sin «Ítem n ·»").toBe(false);
+      expect(d.colorTexto.get(rotulos[0].f.s)).toBe(tokens.colores.fabrica.gris);
       // Van después de la etiqueta «Observaciones»: en su misma página, más abajo, o en las siguientes.
       const pObs = d.paginas.findIndex((p) => p.some((f) => f.s === "Observaciones"));
       const obs = d.paginas[pObs].find((f) => f.s === "Observaciones")!;
-      expect(d.paginas[pObs].filter((f) => /^Ítem \d+ · /.test(f.s)).every((f) => f.y > obs.y)).toBe(true);
-      expect(d.paginas.slice(0, pObs).some((p) => p.some((f) => /^Ítem \d+ · /.test(f.s)))).toBe(false);
+      expect(rotulos.filter((r) => r.pagina === pObs).every((r) => r.f.y > obs.y)).toBe(true);
+      expect(rotulos.some((r) => r.pagina < pObs)).toBe(false);
       // Ningún grupo se parte: las imágenes de cada página son exactamente las de los grupos cuyo título está en ella.
-      d.paginas.forEach((p, i) => {
-        const esperadas = p.filter((f) => /^Ítem \d+ · /.test(f.s)).reduce((t, f) => t + FOTOS_POR_ITEM[Number(/^Ítem (\d+)/.exec(f.s)![1]) - 1], 0);
+      d.paginas.forEach((_, i) => {
+        const esperadas = rotulos.flatMap((r, j) => (r.pagina === i ? [FOTOS_POR_ITEM[conFotos[j]]] : [])).reduce((t, n) => t + n, 0);
         expect(d.imagenesPorPagina[i].length, `imágenes de la página ${i + 1}`).toBe(esperadas);
       });
       // Cada imagen dentro de 40 × 58 mm y tocando uno de los dos topes (conserva la proporción).

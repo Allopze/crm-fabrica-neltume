@@ -145,15 +145,20 @@ function Producto({ f }: { f: FilaTabla }) {
   );
 }
 
+/** Marca de fila en las tablas que no numeran (U+2013, como la nota y la orden de la tienda; el «—» U+2014 de «ninguno» es otro). */
+const RAYA = "–";
+
 /**
  * Tabla común (estilo común v1 §5), solo texto: N.º, Producto, Cant., las columnas de importes y de stock de cada documento y,
- * con `casilla`, «Listo». Sin dibujos del catálogo (ADR-0025 D14).
+ * con `casilla`, «Listo». Sin dibujos del catálogo (ADR-0025 D14). Con `sinNumero` (la nota y la orden, ADR-0026) la primera
+ * columna no lleva título y cada fila una raya en vez de su número: los maestros leían ese número, pegado al producto, como la
+ * cantidad de puertas. La columna conserva su ancho.
  */
-export function TablaItems({ columnas, filas, casilla }: { columnas: string[]; filas: FilaTabla[]; casilla?: boolean }) {
+export function TablaItems({ columnas, filas, casilla, sinNumero }: { columnas: string[]; filas: FilaTabla[]; casilla?: boolean; sinNumero?: boolean }) {
   return (
     <>
       <View style={e.encabezadoTabla}>
-        <Text style={e.cN}>N.º</Text>
+        <Text style={e.cN}>{sinNumero ? "" : "N.º"}</Text>
         <Text style={e.cProducto}>Producto</Text>
         <Text style={e.cCantidad}>Cant.</Text>
         {columnas.map((c) => <Text key={c} style={e.cImporte}>{c}</Text>)}
@@ -161,7 +166,7 @@ export function TablaItems({ columnas, filas, casilla }: { columnas: string[]; f
       </View>
       {filas.map((f) => (
         <View key={f.n} style={e.fila} wrap={false}>
-          <Text style={e.cN}>{f.n}</Text>
+          <Text style={e.cN}>{sinNumero ? RAYA : f.n}</Text>
           <View style={e.cProducto}><Producto f={f} /></View>
           <Text style={e.cCantidad}>{f.cantidad}</Text>
           {f.importes.map((v, k) => <Text key={k} style={[e.cImporte, columnas[k] === "Total" ? { fontWeight: 600 } : {}]}>{v}</Text>)}

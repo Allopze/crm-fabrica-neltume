@@ -463,3 +463,13 @@ El usuario pidió quitar los dibujos automáticos del catálogo y mostrar en los
 - [ ] T28.5 Puesta en marcha (fuera del código): desplegar la fábrica antes o junto con la tienda; las notas ya importadas se reimprimen sin dibujos y con sus fotos · RUNBOOK
 
 **Checkpoint F28:** `npm test` completo verde, lint y build; ningún PDF lleva dibujos ni cotas; la nota y la orden de un pedido de la tienda con fotos las muestran en «Observaciones», agrupadas por ítem, y las notas de muestra de la tienda se leen igual que antes. Espero tu OK.
+
+## Fase 29 — Raya en vez del número de fila en la nota y la orden (pedida el 26-11-2026; ADR-0026)
+
+La tienda quitó el número de fila de su nota y su orden porque los maestros lo leían como la cantidad de puertas (18-11-2026). El usuario aprobó que la nota de pedido y la orden de trabajo de la fábrica hagan lo mismo (alcance: las dos; marcador: raya «–»). La cotización y la prueba de conexión siguen numerando.
+
+- [x] T29.0 Decisiones en documentos: ADR-0026 (aceptado), SPEC (REQ-COT-4.14 ampliado y REQ-COT-4.15), DESIGN §13 · REQ-COT-4.14, 4.15 · — · —
+- [x] T29.1 (30) `TablaItems` con `sinNumero` (encabezado vacío y «–» por fila, mismo ancho) en la nota y la orden; el rótulo de las imágenes de referencia, solo el nombre del producto · REQ-COT-4.14, 4.15 · U `conformidad.test.ts` (raya por fila, sin «N.º», gris, misma x de «Producto» que la cotización; rótulos de 7,3 pt en el orden de los ítems con fotos), `contenido.test.ts`; I `integracion-tienda-flujo.test.ts` (sin «Ítem n ·»: el nombre sale dos veces con imágenes y una sin ellas) · —
+- [ ] T29.2 Estándar compartido (con el cotizador, después de su rama `fix/nota-descuento-ancla-8`): reemplazar la frase «La fábrica decide si hace lo mismo…» y las del rótulo de imágenes por la regla común, en los dos repositorios, byte a byte · RUNBOOK n/a
+
+**Checkpoint F29:** `npm test` completo verde, lint y build; la nota y la orden de la fábrica no numeran sus filas y la cotización sí; las filas con fotos llevan el nombre del producto como rótulo. Una orden o nota ya emitida que se descargue después sale sin número de fila (los PDF se generan al descargar, ADR-0004). Espero tu OK.

@@ -16,7 +16,7 @@ function DocumentoOrden({ o }: { o: OrdenTrabajoPdf }) {
       <Page size="A4" style={e.pagina}>
         <Membrete tipo={k.tipo} numero={k.numero} meta={k.meta} />
         <Partes partes={k.partes} />
-        <TablaItems columnas={["En stock", "Por fabricar"]} filas={k.filas} casilla />
+        <TablaItems columnas={["En stock", "Por fabricar"]} filas={k.filas} casilla sinNumero />
         <Notas notas={k.notas} />
         <ParaFabrica {...k.paraFabrica} />
         <Pie lineas={[k.pie]} />

@@ -140,8 +140,12 @@ describe("importes y documentos con permiso (ADR-0023 §6–§8)", () => {
       const pdf = await get(ruta, nota, sesion);
       expect(pdf.estado).toBe(200);
       const texto = await textoPdf(pdf.bytes);
-      expect(texto).toMatch(/Ítem 2 · /);
-      expect(texto).not.toMatch(/Ítem 1 · /); // el ítem sin adjuntos no deja grupo
+      // El grupo se rotula con el nombre del producto, sin «Ítem n ·» (las filas no se numeran, ADR-0026): el nombre del ítem con
+      // imágenes sale dos veces (la celda y su grupo) y el del ítem sin adjuntos, una (no deja grupo).
+      expect(texto).not.toMatch(/Ítem \d+ · /);
+      const [sinAdjuntos, conAdjuntos] = (await filas("SELECT descripcion FROM pedido_item WHERE nota_pedido_id = $1 ORDER BY orden", [nota])).map((f) => f.descripcion as string);
+      expect(texto.split(conAdjuntos)).toHaveLength(3);
+      expect(texto.split(sinAdjuntos)).toHaveLength(2);
       expect(texto).toContain("Referencias del cliente: croquis.pdf, dañada.png");
       expect(texto).not.toMatch(/fachada|detalle\.webp|Plano/);
       expect(await imagenesPdf(pdf.bytes)).toBe(2);

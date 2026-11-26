@@ -117,8 +117,8 @@ describe("pdf.contenido de la nota de pedido (REQ-COT-8.1, 8.16, 4.11–4.14)", 
     ];
     const k = contenidoPedido({ ...nota, items: nota.items.map((i, n) => ({ ...i, referencias: refs[n] })) });
     expect(k.paraFabrica.imagenes).toEqual([
-      { titulo: "Ítem 1 · Fuy", imagenes: [a] },
-      { titulo: "Ítem 3 · Puerta según diseño cliente · Roble", imagenes: [b, c] },
+      { titulo: "Fuy", imagenes: [a] },
+      { titulo: "Puerta según diseño cliente · Roble", imagenes: [b, c] },
     ]);
     expect(k.filas.map((f) => f.detalle)).toEqual(["Referencias del cliente: croquis.pdf", null, "Referencias del cliente: dañada.png", "Referencias del cliente: plano.pdf"]);
     // Sin adjuntos no hay grupo ni línea.
@@ -179,7 +179,7 @@ describe("pdf.orden-trabajo (ADR-0023 §7)", () => {
     expect(k.filas[0]).toMatchObject({ codigo: "FUY-O-2-A", observacion: "Observación: Bisagras a la derecha", detalle: "Referencias del cliente: croquis.pdf", revisar: null, cantidad: "3", importes: ["1", "2"] });
     expect(k.filas[1]).toMatchObject({ codigo: null, detalle: null, revisar: "REVISAR: Pedido especial de la tienda; precio por definir", cantidad: "1", importes: ["—", "1"] });
     expect(k.paraFabrica).toEqual({ entrega: "16-11-2026", observaciones: "Entregar en dos etapas.", firmas: ["Aprobado por", "Recibido por la fábrica"],
-      imagenes: [{ titulo: "Ítem 1 · Fuy · Pino Oregón", imagenes: [orden.items[0].referencias[0].imagen] }] });
+      imagenes: [{ titulo: "Fuy · Pino Oregón", imagenes: [orden.items[0].referencias[0].imagen] }] });
     expect(k.notas.join(" ")).not.toMatch(/cotas|plano/i);
     expect(JSON.stringify({ ...k, paraFabrica: { ...k.paraFabrica, imagenes: [] } })).not.toMatch(/\$|IVA|Total|RUT/);
   });

@@ -54,7 +54,7 @@ function celda(l: LineaDeProducto, conTipo: boolean): Omit<FilaTabla, "n" | "det
   };
 }
 
-/** Imágenes de un ítem en las observaciones, bajo la línea «Ítem n · producto» (estilo común v1 §5). */
+/** Imágenes de un ítem en las observaciones, bajo la línea con el nombre del producto (estilo común v1 §5; sin «Ítem n ·»: la nota y la orden no numeran sus filas, ADR-0026). */
 export interface GrupoImagenes { titulo: string; imagenes: ImagenPdf[] }
 
 /** Los adjuntos que no se muestran (PDF o imagen ilegible), nombrados en la celda del producto. */
@@ -64,9 +64,9 @@ const nombrados = (refs: ReferenciaPdf[]) => {
 };
 /** Un grupo por ítem con imágenes, en el orden de la tabla; un ítem sin imágenes no deja grupo. */
 const gruposDeImagenes = (items: { descripcion: string; referencias: ReferenciaPdf[] }[]): GrupoImagenes[] =>
-  items.flatMap((i, k) => {
+  items.flatMap((i) => {
     const imagenes = i.referencias.flatMap((r) => (r.imagen ? [r.imagen] : []));
-    return imagenes.length ? [{ titulo: `Ítem ${k + 1} · ${i.descripcion}`, imagenes }] : [];
+    return imagenes.length ? [{ titulo: i.descripcion, imagenes }] : [];
   });
 
 export interface CotizacionPdf {
